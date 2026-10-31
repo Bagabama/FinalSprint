@@ -1,0 +1,31 @@
+# Virtual environments
+venv/
+env/
+ENV/
+pip/
+
+# Python bytecode and caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Local SQLite database
+db.sqlite3
+db.sqlite3-journal
+
+# Static and HTML directories (per project specification)
+static/
+static_dev/
+static-dev/
+html/
+
+# IDEs and OS files
+.vscode/
+.idea/
+.DS_Store
+*.swp
+*.swo
+
