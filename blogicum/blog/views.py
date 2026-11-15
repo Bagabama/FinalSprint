@@ -1,52 +1,237 @@
 """Представления приложения blog."""
 
-from django.shortcuts import get_object_or_404, render
+from django.contrib.auth import get_user_model
+from django.contrib.auth.decorators import login_required
+from django.core.paginator import Paginator
+from django.db.models import Count
+from django.http import Http404
+from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 
-from blog.constants import POSTS_ON_MAIN_PAGE
-from blog.models import Category, Post
+from blog.constants import POSTS_PER_PAGE
+from blog.forms import CommentForm, PostForm, UserEditForm
+from blog.models import Category, Comment, Post
+
+User = get_user_model()
 
 
-def get_published_posts(posts=None):
-    """Возвращает опубликованные посты с подгрузкой связанных объектов."""
-    if posts is None:
-        posts = Post.objects
-    return posts.select_related(
-        'author',
-        'location',
-        'category',
-    ).filter(
-        is_published=True,
-        pub_date__lte=timezone.now(),
-        category__is_published=True,
+def paginate_queryset(request, queryset, per_page=POSTS_PER_PAGE):
+    """Пагинация переданного queryset."""
+    paginator = Paginator(queryset, per_page)
+    page_number = request.GET.get('page')
+    return paginator.get_page(page_number)
+
+
+def get_published_posts():
+    """Базовый queryset для опубликованных постов."""
+    return (
+        Post.objects.select_related('category', 'location', 'author')
+        .filter(
+            pub_date__lte=timezone.now(),
+            is_published=True,
+            category__is_published=True,
+        )
+        .annotate(comment_count=Count('comments'))
+        .order_by('-pub_date')
     )
 
 
 def index(request):
-    """Отображает главную страницу с последними публикациями."""
-    post_list = get_published_posts()[:POSTS_ON_MAIN_PAGE]
-    return render(request, 'blog/index.html', {'post_list': post_list})
+    """Главная страница: список опубликованных постов."""
+    posts = get_published_posts()
+    page_obj = paginate_queryset(request, posts)
+    return render(request, 'blog/index.html', {'page_obj': page_obj})
 
 
 def post_detail(request, post_id):
-    """Отображает страницу отдельной публикации."""
+    """Страница отдельной публикации."""
     post = get_object_or_404(
-        get_published_posts(),
+        Post.objects.select_related('category', 'location', 'author'),
         pk=post_id,
     )
-    return render(request, 'blog/detail.html', {'post': post})
+    if post.author != request.user:
+        if (
+            not post.is_published
+            or (post.category and not post.category.is_published)
+            or post.pub_date > timezone.now()
+        ):
+            raise Http404('Пост не найден или недоступен.')
+
+    comments = post.comments.select_related('author').all()
+    form = CommentForm()
+    return render(
+        request,
+        'blog/detail.html',
+        {
+            'post': post,
+            'comments': comments,
+            'form': form,
+        },
+    )
 
 
 def category_posts(request, category_slug):
-    """Отображает страницу с публикациями выбранной категории."""
+    """Страница категории со списком опубликованных публикаций."""
     category = get_object_or_404(
         Category,
         slug=category_slug,
         is_published=True,
     )
-    post_list = get_published_posts(category.posts)
-    context = {
-        'category': category,
-        'post_list': post_list,
-    }
-    return render(request, 'blog/category.html', context)
+    posts = (
+        category.posts.select_related('location', 'author')
+        .filter(
+            pub_date__lte=timezone.now(),
+            is_published=True,
+        )
+        .annotate(comment_count=Count('comments'))
+        .order_by('-pub_date')
+    )
+    page_obj = paginate_queryset(request, posts)
+    return render(
+        request,
+        'blog/category.html',
+        {
+            'category': category,
+            'page_obj': page_obj,
+        },
+    )
+
+
+def profile(request, username):
+    """Страница профиля пользователя."""
+    profile_user = get_object_or_404(User, username=username)
+    if request.user == profile_user:
+        posts = (
+            profile_user.posts.select_related('category', 'location', 'author')
+            .annotate(comment_count=Count('comments'))
+            .order_by('-pub_date')
+        )
+    else:
+        posts = (
+            profile_user.posts.select_related('category', 'location', 'author')
+            .filter(
+                pub_date__lte=timezone.now(),
+                is_published=True,
+                category__is_published=True,
+            )
+            .annotate(comment_count=Count('comments'))
+            .order_by('-pub_date')
+        )
+    page_obj = paginate_queryset(request, posts)
+    return render(
+        request,
+        'blog/profile.html',
+        {
+            'profile': profile_user,
+            'page_obj': page_obj,
+        },
+    )
+
+
+@login_required
+def edit_profile(request):
+    """Редактирование профиля текущего пользователя."""
+    form = UserEditForm(request.POST or None, instance=request.user)
+    if form.is_valid():
+        user = form.save()
+        return redirect('blog:profile', username=user.username)
+    return render(request, 'blog/user.html', {'form': form})
+
+
+@login_required
+def create_post(request):
+    """Создание новой публикации."""
+    form = PostForm(request.POST or None, request.FILES or None)
+    if form.is_valid():
+        post = form.save(commit=False)
+        post.author = request.user
+        post.save()
+        return redirect('blog:profile', username=request.user.username)
+    return render(request, 'blog/create.html', {'form': form})
+
+
+@login_required
+def edit_post(request, post_id):
+    """Редактирование публикации."""
+    post = get_object_or_404(Post, pk=post_id)
+    if post.author != request.user:
+        return redirect('blog:post_detail', post_id=post_id)
+
+    form = PostForm(
+        request.POST or None,
+        request.FILES or None,
+        instance=post,
+    )
+    if form.is_valid():
+        form.save()
+        return redirect('blog:post_detail', post_id=post_id)
+    return render(request, 'blog/create.html', {'form': form, 'post': post})
+
+
+@login_required
+def delete_post(request, post_id):
+    """Удаление публикации."""
+    post = get_object_or_404(Post, pk=post_id)
+    if post.author != request.user:
+        return redirect('blog:post_detail', post_id=post_id)
+
+    if request.method == 'POST':
+        post.delete()
+        return redirect('blog:index')
+    form = PostForm(instance=post)
+    return render(request, 'blog/create.html', {'form': form, 'post': post})
+
+
+@login_required
+def add_comment(request, post_id):
+    """Добавление комментария к публикации."""
+    post = get_object_or_404(Post, pk=post_id)
+    if post.author != request.user:
+        if (
+            not post.is_published
+            or (post.category and not post.category.is_published)
+            or post.pub_date > timezone.now()
+        ):
+            raise Http404('Пост не найден или недоступен.')
+    form = CommentForm(request.POST)
+    if form.is_valid():
+        comment = form.save(commit=False)
+        comment.author = request.user
+        comment.post = post
+        comment.save()
+    return redirect('blog:post_detail', post_id=post_id)
+
+
+@login_required
+def edit_comment(request, post_id, comment_id):
+    """Редактирование комментария."""
+    comment = get_object_or_404(Comment, pk=comment_id, post_id=post_id)
+    if comment.author != request.user:
+        return redirect('blog:post_detail', post_id=post_id)
+
+    form = CommentForm(request.POST or None, instance=comment)
+    if form.is_valid():
+        form.save()
+        return redirect('blog:post_detail', post_id=post_id)
+    return render(
+        request,
+        'blog/comment.html',
+        {'comment': comment, 'form': form},
+    )
+
+
+@login_required
+def delete_comment(request, post_id, comment_id):
+    """Удаление комментария."""
+    comment = get_object_or_404(Comment, pk=comment_id, post_id=post_id)
+    if comment.author != request.user:
+        return redirect('blog:post_detail', post_id=post_id)
+
+    if request.method == 'POST':
+        comment.delete()
+        return redirect('blog:post_detail', post_id=post_id)
+    return render(
+        request,
+        'blog/comment.html',
+        {'comment': comment},
+    )

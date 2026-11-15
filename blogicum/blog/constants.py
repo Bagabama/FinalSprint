@@ -1,5 +1,6 @@
 """Константы приложения blog."""
 
 MAX_FIELD_LENGTH = 256
-POSTS_ON_MAIN_PAGE = 5
+POSTS_ON_MAIN_PAGE = 10
+POSTS_PER_PAGE = 10
 STR_MAX_LENGTH = 30

@@ -2,7 +2,7 @@
 
 from django.contrib import admin
 
-from blog.models import Category, Location, Post
+from blog.models import Category, Comment, Location, Post
 
 admin.site.empty_value_display = 'Не задано'
 
@@ -57,3 +57,17 @@ class PostAdmin(admin.ModelAdmin):
     search_fields = ('title', 'text')
     list_filter = ('category', 'location', 'is_published')
     list_display_links = ('title',)
+
+
+@admin.register(Comment)
+class CommentAdmin(admin.ModelAdmin):
+    """Администрирование комментариев."""
+
+    list_display = (
+        'text',
+        'post',
+        'author',
+        'created_at',
+    )
+    search_fields = ('text',)
+    list_filter = ('created_at',)

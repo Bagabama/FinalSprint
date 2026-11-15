@@ -106,6 +106,11 @@ class Post(PublishedModel):
         related_name='posts',
         verbose_name='Категория',
     )
+    image = models.ImageField(
+        verbose_name='Изображение',
+        upload_to='posts_images',
+        blank=True,
+    )
 
     class Meta:
         verbose_name = 'публикация'
@@ -114,3 +119,33 @@ class Post(PublishedModel):
 
     def __str__(self):
         return self.title[:STR_MAX_LENGTH]
+
+
+class Comment(models.Model):
+    """Комментарий к публикации."""
+
+    text = models.TextField(verbose_name='Текст комментария')
+    post = models.ForeignKey(
+        Post,
+        on_delete=models.CASCADE,
+        related_name='comments',
+        verbose_name='Публикация',
+    )
+    author = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name='comments',
+        verbose_name='Автор комментария',
+    )
+    created_at = models.DateTimeField(
+        auto_now_add=True,
+        verbose_name='Добавлено',
+    )
+
+    class Meta:
+        verbose_name = 'комментарий'
+        verbose_name_plural = 'Комментарии'
+        ordering = ('created_at',)
+
+    def __str__(self):
+        return f'{self.author}: {self.text[:STR_MAX_LENGTH]}'
