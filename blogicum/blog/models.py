@@ -9,7 +9,7 @@ User = get_user_model()
 
 
 class PublishedModel(models.Model):
-    """Абстрактная модель с флагом публикации и датой добавления."""
+    """Абстрактная модель."""
 
     is_published = models.BooleanField(
         default=True,
