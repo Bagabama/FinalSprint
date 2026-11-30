@@ -99,7 +99,6 @@ def category_posts(request, category_slug):
     )
 
 
-@login_required
 def profile(request, username):
     """Страница профиля пользователя."""
     profile_user = get_object_or_404(User, username=username)
