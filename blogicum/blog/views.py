@@ -22,23 +22,29 @@ def paginate_queryset(request, queryset, per_page=POSTS_PER_PAGE):
     return paginator.get_page(page_number)
 
 
-def get_published_posts():
-    """Базовый queryset для опубликованных постов."""
-    return (
-        Post.objects.select_related('category', 'location', 'author')
-        .filter(
-            pub_date__lte=timezone.now(),
-            is_published=True,
-            category__is_published=True,
-        )
-        .annotate(comment_count=Count('comments'))
-        .order_by('-pub_date')
+def filter_published(queryset):
+    """Оставить только опубликованные посты с прошедшей датой."""
+    return queryset.filter(
+        pub_date__lte=timezone.now(),
+        is_published=True,
+        category__is_published=True,
+    )
+
+
+def annotate_comment_count(queryset):
+    """Добавить количество комментариев и отсортировать по дате."""
+    return queryset.annotate(comment_count=Count('comments')).order_by(
+        '-pub_date'
     )
 
 
 def index(request):
     """Главная страница: список опубликованных постов."""
-    posts = get_published_posts()
+    posts = annotate_comment_count(
+        filter_published(
+            Post.objects.select_related('category', 'location', 'author')
+        )
+    )
     page_obj = paginate_queryset(request, posts)
     return render(request, 'blog/index.html', {'page_obj': page_obj})
 
@@ -77,14 +83,10 @@ def category_posts(request, category_slug):
         slug=category_slug,
         is_published=True,
     )
-    posts = (
-        category.posts.select_related('location', 'author')
-        .filter(
-            pub_date__lte=timezone.now(),
-            is_published=True,
+    posts = annotate_comment_count(
+        filter_published(
+            category.posts.select_related('location', 'author')
         )
-        .annotate(comment_count=Count('comments'))
-        .order_by('-pub_date')
     )
     page_obj = paginate_queryset(request, posts)
     return render(
@@ -97,26 +99,14 @@ def category_posts(request, category_slug):
     )
 
 
+@login_required
 def profile(request, username):
     """Страница профиля пользователя."""
     profile_user = get_object_or_404(User, username=username)
-    if request.user == profile_user:
-        posts = (
-            profile_user.posts.select_related('category', 'location', 'author')
-            .annotate(comment_count=Count('comments'))
-            .order_by('-pub_date')
-        )
-    else:
-        posts = (
-            profile_user.posts.select_related('category', 'location', 'author')
-            .filter(
-                pub_date__lte=timezone.now(),
-                is_published=True,
-                category__is_published=True,
-            )
-            .annotate(comment_count=Count('comments'))
-            .order_by('-pub_date')
-        )
+    posts = profile_user.posts.select_related('category', 'location', 'author')
+    if request.user != profile_user:
+        posts = filter_published(posts)
+    posts = annotate_comment_count(posts)
     page_obj = paginate_queryset(request, posts)
     return render(
         request,
